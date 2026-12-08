@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { fmtDateTime, fmtNum } from "../utils/formato";
 import { EstadoBadge } from "./Indicadores";
+import { BannerAccionTelegram } from "./EstadoTelegram";
 import { useControlCargas } from "../hooks/useControlCargas";
 import PanelTension from "./PanelTension";
 import DecisionesCargas from "./DecisionesCargas";
@@ -12,16 +13,18 @@ const EVENTOS_RED = {
   frecuencia: "Variación de frecuencia",
 };
 
-export default function Electrodomesticos({ dispositivo }) {
+export default function Electrodomesticos({ dispositivo, ahora }) {
   const { casa_id, nombre, conectividad } = dispositivo;
-  const controlable = dispositivo.ultimo.medicion.limite_w != null;
+  const controlable = dispositivo.ultimo?.medicion?.limite_w != null;
   const control = useControlCargas(controlable ? casa_id : null);
   const [borrador, setBorrador] = useState(null);
   const [mensaje, setMensaje] = useState(null);
   const ultimo = control.disponible ? control.lectura : dispositivo.ultimo;
-  const { electrodomesticos, consumo_w, tension_v, limite_w } = ultimo.medicion;
-  const modelo = ultimo.medicion.modelo_tension;
-  const automatico = ultimo.medicion.control_automatico;
+  const medicion = ultimo.medicion || {};
+  const electrodomesticos = medicion.electrodomesticos ?? ultimo.electrodomesticos ?? [];
+  const { consumo_w, tension_v, limite_w } = medicion;
+  const modelo = medicion.modelo_tension;
+  const automatico = medicion.control_automatico;
   const decisiones = new Map();
   for (const lectura of dispositivo.lecturas) {
     if (lectura.decision_cargas) decisiones.set(lectura.decision_cargas.timestamp, lectura.decision_cargas);
@@ -57,6 +60,8 @@ export default function Electrodomesticos({ dispositivo }) {
         </div>
         <EstadoBadge conectividad={conectividad} />
       </header>
+
+      <BannerAccionTelegram accionRemota={dispositivo.accionRemota} ahora={ahora} />
 
       <div className="electrodomesticos-resumen">
         <div className="electrodomesticos-lectura">

@@ -4,9 +4,9 @@ import { EN_VIVO } from "./config";
 import { useAhora } from "./hooks/useAhora";
 import { useNotificaciones } from "./hooks/useNotificaciones";
 import { usePuenteLocal } from "./hooks/usePuenteLocal";
-import { agruparDispositivos, aplicarConectividad, configConectividad, estadoPuente, etiquetaFuente, resumenFlota } from "./utils/dispositivos";
+import { agruparDispositivos, aplicarConectividad, configConectividad, esAccionRemotaReciente, estadoPuente, etiquetaFuente, obtenerElectrodomesticos, resumenFlota } from "./utils/dispositivos";
 import { crearMotor, estadoSimulador, evaluarEstado, evaluarLectura } from "./utils/motorNotificaciones";
-import { fmtDuracion, fmtHace, fmtMs } from "./utils/formato";
+import { fmtDuracion, fmtHace, fmtMs, fmtTime } from "./utils/formato";
 import { tieneAnomalia } from "./utils/telemetria";
 import { EstadoBadge, LatenciaChip } from "./components/Indicadores";
 import { CentroNotificaciones, Toasts } from "./components/Notificaciones";
@@ -76,7 +76,7 @@ export default function Dashboard() {
   );
 
   const selDispositivo = dispositivos.find((d) => d.casa_id === selected) || dispositivos[0];
-  const tieneElectrodomesticos = Array.isArray(selDispositivo?.ultimo?.medicion?.electrodomesticos);
+  const tieneElectrodomesticos = obtenerElectrodomesticos(selDispositivo) !== null;
   const vistaActiva = vista === "electrodomesticos" && !tieneElectrodomesticos ? "vivo" : vista;
 
   // Global stats
@@ -183,6 +183,14 @@ export default function Dashboard() {
                       {casa.nombre}
                     </span>
                     <div style={{ display: "flex", gap: "4px", alignItems: "center" }}>
+                      {casa.accionRemota && (
+                        <span
+                          className={`tg-sidebar-badge ${esAccionRemotaReciente(casa.accionRemota, ahora) ? "reciente" : ""}`}
+                          title={`${casa.accionRemota.resumen} (${fmtTime(casa.accionRemota.tsMs ?? casa.accionRemota.timestamp)})`}
+                        >
+                          TG
+                        </span>
+                      )}
                       {casa.anomalias.length > 0 && estado !== "offline" && <span className="alert-dot" title={casa.anomalias.map((a) => a.descripcion).join("\n")} />}
                       {casa.ultimo?.evento_red && <span className="event-icon">⚡</span>}
                       <EstadoBadge conectividad={casa.conectividad} compacto />
@@ -199,8 +207,8 @@ export default function Dashboard() {
                     {estado === "online"
                       ? <LatenciaChip ms={casa.latencia?.ultima?.mejor} />
                       : <span className={`casa-silencio estado-${estado}`}>
-                          {estado === "sin-datos" ? "SIN DATOS" : `${estado.toUpperCase()} · ${fmtDuracion(casa.conectividad.silencioS)}`}
-                        </span>}
+                        {estado === "sin-datos" ? "SIN DATOS" : `${estado.toUpperCase()} · ${fmtDuracion(casa.conectividad.silencioS)}`}
+                      </span>}
                   </div>
                 </div>
               );
@@ -219,12 +227,12 @@ export default function Dashboard() {
                 {tieneElectrodomesticos && (
                   <button type="button" id="tab-electrodomesticos" role="tab" aria-controls="panel-electrodomesticos"
                     aria-selected={vistaActiva === "electrodomesticos"} className={vistaActiva === "electrodomesticos" ? "activo" : ""}
-                    onClick={() => setVista("electrodomesticos")}>Electrodomésticos</button>
+                    onClick={() => setVista("electrodomesticos")}>ELECTRODOMÉSTICOS</button>
                 )}
               </div>
               {vistaActiva === "vivo" && <VistaEnVivo dispositivo={selDispositivo} puente={puenteData} ahora={ahora} />}
               {vistaActiva === "historial" && <HistorialDispositivo casaId={selDispositivo.casa_id} nombre={selDispositivo.nombre} cfgConectividad={cfgCon} lecturasLocales={local.docs} />}
-              {vistaActiva === "electrodomesticos" && <Electrodomesticos key={selDispositivo.casa_id} dispositivo={selDispositivo} />}
+              {vistaActiva === "electrodomesticos" && <Electrodomesticos key={selDispositivo.casa_id} dispositivo={selDispositivo} ahora={ahora} />}
             </>
           ) : (
             <div className="panel nota">No hay dispositivos todavía. Verificá que el simulador y el puente estén corriendo.</div>

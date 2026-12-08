@@ -460,6 +460,166 @@
 .toast.sev-critica { background: color-mix(in srgb, var(--color-danger) 12%, var(--bg-panel)); }
 .toast-cuerpo { flex: 1; display: flex; flex-direction: column; gap: 3px; text-align: left; background: none; border: none; color: inherit; cursor: pointer; padding: 0; font-family: inherit; min-width: 0; }
 
+/* ── Acción Remota Telegram & Electrodomésticos Compacto ── */
+.tg-sidebar-badge {
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--color-info);
+  color: var(--color-info);
+  background: color-mix(in srgb, var(--color-info) 12%, transparent);
+  transition: box-shadow 0.3s, background 0.3s;
+}
+.tg-sidebar-badge.reciente {
+  background: color-mix(in srgb, var(--color-info) 24%, transparent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--color-info) 45%, transparent);
+}
+
+.tg-banner {
+  --tg-accent: var(--color-info);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--tg-accent) 45%, var(--border-color));
+  border-left: 3px solid var(--tg-accent);
+  background: color-mix(in srgb, var(--tg-accent) 8%, var(--bg-panel));
+  transition: box-shadow 0.4s ease, background 0.4s ease, border-color 0.4s ease;
+  animation: slideIn 0.25s ease;
+}
+.tg-banner-apagar { --tg-accent: var(--color-warning); }
+.tg-banner-encender { --tg-accent: var(--color-success); }
+.tg-banner.reciente {
+  border-color: var(--tg-accent);
+  background: color-mix(in srgb, var(--tg-accent) 16%, var(--bg-panel));
+  box-shadow: 0 0 16px color-mix(in srgb, var(--tg-accent) 24%, transparent);
+}
+.tg-banner-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.tg-pill {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  color: var(--color-info);
+  border: 1px solid color-mix(in srgb, var(--color-info) 60%, transparent);
+  background: color-mix(in srgb, var(--color-info) 14%, transparent);
+}
+.tg-banner-texto {
+  font-size: 12px;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.tg-reciente-pill {
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  color: var(--tg-accent);
+  border: 1px solid var(--tg-accent);
+  background: color-mix(in srgb, var(--tg-accent) 15%, transparent);
+  animation: pulse 1.8s ease-in-out infinite;
+}
+.tg-banner-hora {
+  font-size: 10px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.equipos-compacto-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.equipos-compacto-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.equipos-compacto-resumen {
+  font-size: 10px;
+  color: var(--text-muted);
+  font-weight: 600;
+  letter-spacing: 1px;
+}
+.equipos-compacto-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 10px;
+}
+.equipo-compacto-card {
+  background: var(--bg-gradient-card);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 0.3s, box-shadow 0.3s, opacity 0.3s;
+}
+.equipo-compacto-card.on {
+  border-color: color-mix(in srgb, var(--color-success) 40%, var(--border-color));
+}
+.equipo-compacto-card.off {
+  opacity: 0.78;
+}
+.equipo-compacto-card.reciente {
+  border-color: var(--color-info);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--color-info) 25%, transparent);
+}
+.equipo-compacto-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.equipo-compacto-nombre {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.equipo-estado-badge {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  flex-shrink: 0;
+}
+.equipo-estado-badge.on {
+  color: var(--color-success);
+  background: color-mix(in srgb, var(--color-success) 14%, transparent);
+}
+.equipo-estado-badge.off {
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--text-secondary) 10%, transparent);
+}
+.equipo-compacto-consumo {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.equipo-compacto-card.off .equipo-compacto-consumo {
+  color: var(--text-secondary);
+}
+
 /* ── Responsive ── */
 @media (max-width: 1100px) {
   .lat-grid, .historial-listas { grid-template-columns: 1fr; }

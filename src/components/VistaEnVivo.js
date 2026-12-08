@@ -3,8 +3,9 @@ import { Area, AreaChart, CartesianGrid, Line, LineChart, ResponsiveContainer, T
 import { EN_VIVO, UMBRALES } from "../config";
 import { fmtDate, fmtDateTime, fmtDuracion, fmtHace, fmtTime } from "../utils/formato";
 import { calcularLatencia, detectarAnomalias, umbralTensionBaja } from "../utils/telemetria";
-import { etiquetaFuente } from "../utils/dispositivos";
+import { etiquetaFuente, obtenerElectrodomesticos } from "../utils/dispositivos";
 import { EstadoBadge, Gauge, LatenciaChip, MetricCard } from "./Indicadores";
+import { BannerAccionTelegram, ResumenElectrodomesticos } from "./EstadoTelegram";
 import PanelLatencia from "./PanelLatencia";
 
 const U = UMBRALES;
@@ -106,6 +107,7 @@ export default function VistaEnVivo({ dispositivo, puente, ahora }) {
   const m = ultimo.medicion || {};
   const con = d.conectividad || {};
   const offline = con.estado === "offline" || con.estado === "sin-datos";
+  const electrodomesticos = obtenerElectrodomesticos(d);
 
   const tensionMin = umbralTensionBaja(m);
   const tensionColor = severityColor(m.tension_v, tensionMin, U.tensionMax, U.tensionWarn);
@@ -148,6 +150,8 @@ export default function VistaEnVivo({ dispositivo, puente, ahora }) {
         </div>
       </div>
 
+      <BannerAccionTelegram accionRemota={d.accionRemota} ahora={ahora} />
+
       {/* Gauges */}
       <div className={`panel gauges-container ${offline ? "atenuado" : ""}`}>
         <Gauge value={m.tension_v} max={260} label={m.modelo_tension ? "TENSIÓN ESTIMADA" : "TENSIÓN"} unit="V" color={tensionColor} subtitle={m.tension_v < tensionMin ? "⚠ BAJA" : m.tension_v > U.tensionMax ? "⚠ ALTA" : "NORMAL"} />
@@ -164,6 +168,8 @@ export default function VistaEnVivo({ dispositivo, puente, ahora }) {
         <MetricCard label="Factor Horario" value={m.factor_horario} unit="" icon="⏱" color="#74b9ff" sub={m.limite_w != null ? "Perfil de la vivienda · equipos bajo control manual" : m.electrodomesticos ? "Modula los ciclos de uso" : "Multiplicador consumo"} />
         <MetricCard label="Hora UTC" value={m.hora_utc} unit="h" icon="🌐" color="#55efc4" />
       </div>
+
+      <ResumenElectrodomesticos electrodomesticos={electrodomesticos} accionRemota={d.accionRemota} ahora={ahora} />
 
       <PanelLatencia casaId={d.casa_id} latencia={d.latencia} puente={puente} />
 

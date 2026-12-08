@@ -248,3 +248,83 @@ test("centro de notificaciones: abre, muestra el resumen inicial y marca leídas
   fireEvent.click(screen.getByText("Marcar leídas"));
   expect(screen.getByRole("button", { name: /Notificaciones \(0 sin leer\)/ })).toBeInTheDocument();
 });
+
+test("muestra acción remota de Telegram y estado compacto de electrodomésticos en tiempo real", async () => {
+  render(<App />);
+  const tInicial = Date.now();
+  const lecturaCasa = (ledEncendido, accionRemota = null) => ({
+    id: ledEncendido ? "tg-on" : "tg-off",
+    casa_id: "CASA_04",
+    nombre: "Vivienda Domótica",
+    timestamp: iso(Date.now()),
+    intervalo_s: 5,
+    ...(accionRemota ? { accion_remota: accionRemota } : {}),
+    medicion: {
+      consumo_w: ledEncendido ? 1620 : 1500,
+      tension_v: 220,
+      factor_potencia: 0.95,
+      frecuencia_hz: 50,
+      electrodomesticos: [
+        { id: "led", nombre: "Iluminación LED", potencia_nominal_w: 120, encendido: ledEncendido, consumo_activo_w: ledEncendido ? 120 : 0 },
+        { id: "heladera", nombre: "Heladera", potencia_nominal_w: 1500, encendido: true, consumo_activo_w: 1500 },
+      ],
+    },
+  });
+
+  await emitir([lecturaCasa(true)]);
+  expect(screen.queryByRole("status", { name: "Última acción remota desde Telegram" })).not.toBeInTheDocument();
+
+  // Seleccionar CASA_04 y verificar sección compacta inicial
+  fireEvent.click(screen.getByText("Vivienda Domótica", { selector: ".casa-id" }));
+  expect(screen.getByText(/CASA_04 — Vivienda Domótica/)).toBeInTheDocument();
+  const equiposPanel = screen.getByRole("region", { name: "Estado de electrodomésticos" });
+  expect(within(equiposPanel).getByText("2/2 ON")).toBeInTheDocument();
+  expect(within(equiposPanel).getByText("Iluminación LED")).toBeInTheDocument();
+  expect(within(equiposPanel).getByText("120 W")).toBeInTheDocument();
+  expect(within(equiposPanel).getAllByText("ON")).toHaveLength(2);
+
+  // Llega acción remota de apagado desde Telegram
+  await emitir([
+    lecturaCasa(false, {
+      origen: "telegram",
+      accion: "apagar",
+      equipos: ["Iluminación LED"],
+      timestamp: iso(tInicial),
+    }),
+  ]);
+
+  // Se mantiene seleccionada CASA_04 y se actualiza el banner + indicador lateral + equipos
+  const banner = screen.getByRole("status", { name: "Última acción remota desde Telegram" });
+  expect(banner).toHaveTextContent("Apagado desde Telegram: Iluminación LED");
+  expect(banner).toHaveClass("reciente");
+  expect(within(banner).getByText("RECIENTE")).toBeInTheDocument();
+  expect(screen.getByText("TG")).toHaveClass("reciente");
+
+  const equiposActualizados = screen.getByRole("region", { name: "Estado de electrodomésticos" });
+  expect(within(equiposActualizados).getByText("1/2 ON")).toBeInTheDocument();
+  expect(within(equiposActualizados).getByText("0 W")).toBeInTheDocument();
+  expect(within(equiposActualizados).getByText("OFF")).toBeInTheDocument();
+  expect(within(equiposActualizados).getByText("ON")).toBeInTheDocument();
+
+  // Al pasar 60 segundos, el resaltado reciente se atenúa automáticamente
+  await act(async () => {
+    jest.advanceTimersByTime(61000);
+  });
+  expect(screen.getByRole("status", { name: "Última acción remota desde Telegram" })).not.toHaveClass("reciente");
+  expect(screen.queryByText("RECIENTE")).not.toBeInTheDocument();
+  expect(screen.getByText("TG")).not.toHaveClass("reciente");
+
+  // Llega acción de encendido desde Telegram
+  await emitir([
+    lecturaCasa(true, {
+      origen: "telegram",
+      accion: "encender",
+      equipos: ["Iluminación LED"],
+      timestamp: iso(Date.now()),
+    }),
+  ]);
+  const bannerEncendido = screen.getByRole("status", { name: "Última acción remota desde Telegram" });
+  expect(bannerEncendido).toHaveTextContent("Encendido desde Telegram: Iluminación LED");
+  expect(bannerEncendido).toHaveClass("reciente");
+  expect(within(screen.getByRole("region", { name: "Estado de electrodomésticos" })).getByText("2/2 ON")).toBeInTheDocument();
+});
