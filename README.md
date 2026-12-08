@@ -1,7 +1,7 @@
 # IoT Energy Monitor — Dashboard
 
-Dashboard en React que lee de Firestore en tiempo real los datos que guarda el
-puente `subscriber_firebase.py` (repo `IoT-simulator`).
+Dashboard en React que recibe datos en vivo del puente local `subscriber_firebase.py`
+(repo `IoT-simulator`). El puente guarda las lecturas en Firestore y consulta allí el historial.
 
 ## Funcionalidades
 
@@ -21,15 +21,37 @@ puente `subscriber_firebase.py` (repo `IoT-simulator`).
 
 ## Configuración de Firestore
 
-1. **Índices compuestos** (necesarios para el historial): están en `firestore.indexes.json`.
+1. En `IoT-simulator/.env`, usá `FIRESTORE_HABILITADO=True` y `FIREBASE_KEY=firebase-key.json`.
+   La clave de servicio va en `IoT-simulator` y solo la usa Python. El dashboard se conecta a
+   `127.0.0.1:8765` para recibir telemetría y consultar el historial, y a `127.0.0.1:8766` para enviar comandos.
+2. Los índices compuestos para el historial están en `firestore.indexes.json`.
+   En el proyecto actual ya existen. En otro proyecto, se pueden desplegar con el ID correspondiente.
    ```bash
    npx firebase-tools deploy --only firestore:indexes --project iot-energy-monitor-cb06d
    ```
-   También se pueden crear desde el link que muestra el dashboard si falta alguno.
-2. **Reglas:** el dashboard lee `telemetria`, `dispositivos`, `alertas`, `eventos` y `sistema`.
-   Si alguna colección no es legible, el dashboard sigue funcionando pero sin esa parte.
+3. La cuenta de servicio necesita permisos de lectura y escritura de Firestore por IAM.
+   Las reglas para clientes web pueden permanecer cerradas. Con `FIRESTORE_HABILITADO=False`
+   se conserva la sesión local en vivo, sin persistir lecturas ni consultar el historial remoto.
 
 Umbrales y tiempos se ajustan en `src/config.js`.
+
+## Inicio en Windows
+
+Instalá las dependencias una vez con `python -m pip install -r requirements.txt` en `IoT-simulator`
+y `npm ci` en `iot-dashboard-pablo`. Después, ejecutá cada servicio en una terminal propia.
+
+| Carpeta | Comando |
+|---|---|
+| `IoT-simulator` | `python -B subscriber_firebase.py` |
+| `IoT-simulator` | `python -B simulador_iot_v2.py` |
+| `iot-dashboard-pablo` | `npm start` |
+
+Abrí [el dashboard local](http://localhost:3000). Si también usás Proteus, iniciá VSPE y la simulación,
+y ejecutá `python -B bridge_proteus.py` desde `IoT-simulator`. Los pares y el ajuste `CASAS_EXCLUIDAS=1,2`
+están documentados en `IoT-simulator/INTEGRACION_PROTEUS.md`.
+
+Al terminar, detené con `Ctrl+C` el simulador y el puente de Proteus. Detené al final
+`subscriber_firebase.py` para que pueda enviar las últimas escrituras de la cola antes de parar.
 
 ## Estructura
 
@@ -37,8 +59,7 @@ Umbrales y tiempos se ajustan en `src/config.js`.
 src/
   App.js                  orquesta datos, estado y notificaciones
   config.js               umbrales, tiempos y límites
-  firebase.js             inicialización de Firebase
-  hooks/                  useFirestore, useHistorial, useNotificaciones, useAhora
+  hooks/                  usePuenteLocal, useHistorial, useControlCargas, useNotificaciones, useAhora
   utils/                  lógica pura y testeada (telemetría, dispositivos, notificaciones)
   components/             VistaEnVivo, HistorialDispositivo, PanelLatencia, Notificaciones, Indicadores
 ```

@@ -52,7 +52,7 @@ export function evaluarEstado(motor, { dispositivos, puente, firestoreOnline, si
   const simEstado = estadoSimulador(simulador, ahora);
   // Si se cayó la infraestructura, todos los dispositivos "parecen" offline:
   // se notifica la causa una sola vez en vez de N alertas por dispositivo.
-  const infraCaida = puenteCaido || firestoreOnline === false;
+  const infraCaida = puenteCaido;
 
   if (!motor.iniciado) {
     motor.iniciado = true;
@@ -84,11 +84,11 @@ export function evaluarEstado(motor, { dispositivos, puente, firestoreOnline, si
   if (firestoreOnline !== motor.firestore) {
     if (firestoreOnline === false) {
       notifs.push({ clave: "firestore", tipo: "sistema", severidad: "critica",
-        titulo: "Sin conexión con Firestore",
-        mensaje: "Mostrando datos en caché. Se reconecta automáticamente." });
-    } else if (motor.firestore === false) {
+        titulo: "Firestore no confirma escrituras",
+        mensaje: "La recepción de telemetría sigue por el puente local." });
+    } else if (motor.firestore === false && firestoreOnline === true) {
       notifs.push({ clave: "firestore", tipo: "sistema", severidad: "ok",
-        titulo: "Conexión con Firestore restablecida", mensaje: "Datos en vivo nuevamente." });
+        titulo: "Conexión con Firestore restablecida", mensaje: "Firestore volvió a confirmar escrituras." });
     }
     motor.firestore = firestoreOnline;
   }

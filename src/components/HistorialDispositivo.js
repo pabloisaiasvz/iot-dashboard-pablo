@@ -18,6 +18,7 @@ const eje = { fill: "var(--text-secondary)", fontSize: 8 };
 const TIPOS_EVENTO = {
   DISPOSITIVO_OFFLINE: ["OFFLINE", "ALTA"],
   DISPOSITIVO_ONLINE: ["ONLINE", "INFO"],
+  CONTROL_CARGAS: ["Control de cargas", "INFO"],
 };
 
 function ventanaRelativa(rangoId) {
@@ -84,7 +85,8 @@ export default function HistorialDispositivo({ casaId, nombre, cfgConectividad =
     for (const l of lecturasLocales) {
       const t = tsMs(l.timestamp);
       if (l.casa_id !== casaId || t == null || t < ventana.desdeMs || t > ventana.hastaMs) continue;
-      unicas.set(l.id || `${l.casa_id}-${l.seq}-${l.timestamp}`, l);
+      const id = l.id || `${l.casa_id}-${l.seq}-${l.timestamp}`;
+      if (!unicas.has(id)) unicas.set(id, l);
     }
     return [...unicas.values()].sort((a, b) => (tsMs(a.timestamp) || 0) - (tsMs(b.timestamp) || 0)).slice(-limite);
   }, [h.lecturas, lecturasLocales, casaId, ventana, limite]);
@@ -163,7 +165,9 @@ export default function HistorialDispositivo({ casaId, nombre, cfgConectividad =
     const eventos = h.eventos.map((e) => {
       const [txt, sev] = TIPOS_EVENTO[e.tipo] || [e.tipo, e.severidad || "INFO"];
       const extra = e.duracion_offline_s ? ` (${fmtDuracion(e.duracion_offline_s)} sin datos)` : "";
-      return { id: `e-${e.id}`, ts: tsMs(e.timestamp), etiqueta: txt, severidad: sev, texto: (e.descripcion || "") + extra };
+      const decision = e.decision;
+      const texto = decision ? `${decision.modo} · ${fmtNum(decision.antes_w)} → ${fmtNum(decision.despues_w)} W · respuesta ${fmtNum(decision.respuesta_ms, 3)} ms` : (e.descripcion || "") + extra;
+      return { id: `e-${e.id}`, ts: tsMs(e.timestamp), etiqueta: txt, severidad: sev, texto };
     });
     const fuenteAlertas = h.alertas.length ? h.alertas : analisis.anomaliasLect.slice(-HISTORIAL.limiteEventos);
     const alertas = fuenteAlertas.map((a, i) => ({

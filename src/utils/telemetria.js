@@ -70,7 +70,7 @@ export function calcularLatencia(doc, llegadaMs = null, cfg = LATENCIA) {
   const enviado = tsMs(doc.enviado_ts);
   const recibido = tsMs(doc.recibido_ts);
   const servidor = tsMs(doc.servidor_ts);
-  const llegada = num(llegadaMs);
+  const llegada = num(doc._llegadaFirestoreMs) ?? num(llegadaMs);
   const guardadas = doc.latencia_ms || {};
 
   const dif = (a, b) => (a != null && b != null ? a - b : null);
@@ -78,7 +78,7 @@ export function calcularLatencia(doc, llegadaMs = null, cfg = LATENCIA) {
     cola: num(guardadas.cola) ?? dif(enviado, generado),
     red: num(guardadas.red) ?? dif(recibido, enviado),
     escritura: dif(servidor, recibido),
-    entrega: dif(llegada, servidor),
+    entrega: dif(doc._llegadaFirestoreMs === null ? null : llegada, servidor),
   };
   const total = dif(llegada, generado);
   const hastaPuente = num(guardadas.hasta_puente) ?? dif(recibido, generado);

@@ -77,6 +77,12 @@ describe("calcularLatencia", () => {
     expect(l.mejor).toBe(400);
   });
 
+  test("usa la llegada de la confirmación si la lectura local llegó antes de escribirse", () => {
+    const l = calcularLatencia({ ...doc, _llegadaFirestoreMs: T0 + 900 }, T0 + 300);
+    expect(l).toMatchObject({ escritura: 130, entrega: 500, total: 900 });
+    expect(l.desfase).toBe(false);
+  });
+
   test("prefiere las latencias guardadas por el puente", () => {
     const l = calcularLatencia({ ...doc, latencia_ms: { cola: 5, red: 99, hasta_puente: 104 } });
     expect(l.cola).toBe(5);

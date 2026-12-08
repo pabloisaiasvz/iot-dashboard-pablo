@@ -1,79 +1,62 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import App from "./App";
 
-// Firestore falso: cada ref lleva su nombre para devolver datos distintos
-jest.mock("./firebase", () => ({ db: {} }));
-jest.mock("firebase/firestore", () => {
-  const listeners = [];
-  const consultas = [];
-  return {
-    __listeners: listeners,
-    __consultas: consultas,
-    collection: (_db, nombre) => ({ nombre }),
-    doc: (_db, ruta) => ({ ruta }),
-    query: (ref) => ({ ...ref }),
-    orderBy: () => null,
-    limit: () => null,
-    where: () => null,
-    // Función común (no jest.fn): CRA usa resetMocks y borraría la implementación
-    getDocs: async (q) => { consultas.push(q); return { docs: [] }; },
-    onSnapshot: (ref, a, b, c) => {
-      const cb = typeof a === "function" ? a : b;
-      const err = typeof a === "function" ? b : c;
-      listeners.push({ ref, cb, err });
-      return () => {};
-    },
-  };
-});
-
-const firestore = jest.requireMock("firebase/firestore");
 const ahora = Date.now();
 const iso = (ms) => new Date(ms).toISOString();
+const fetchOriginal = global.fetch;
+let lecturas;
+let historial;
+let ultimaRespuesta;
 
-const snapColeccion = (docs, fromCache = false) => ({
-  metadata: { fromCache },
-  docs: docs.map((d) => ({ id: d.id, data: () => d })),
-  docChanges: () => [],
-});
-const snapDoc = (data) => ({ id: "x", exists: () => !!data, data: () => data });
+const responder = (datos) => ({ ok: true, json: async () => datos });
 
-function emitir(lecturasAdicionales = []) {
-  act(() => {
-    for (const { ref, cb } of firestore.__listeners) {
-      if (ref.nombre === "telemetria") {
-        cb(snapColeccion([
-          { id: "t1", casa_id: "CASA_01", nombre: "Casa familiar grande", timestamp: iso(ahora - 1000),
-            medicion: { consumo_w: 1500, tension_v: 221, factor_potencia: 0.95, frecuencia_hz: 50 }, intervalo_s: 5 },
-          { id: "t2", casa_id: "CASA_02", nombre: "Departamento pequeño", timestamp: iso(ahora - 120000),
-            medicion: { consumo_w: 600, tension_v: 219, factor_potencia: 0.9, frecuencia_hz: 50 }, intervalo_s: 5 },
-          ...lecturasAdicionales,
-        ]));
-      } else if (ref.nombre === "dispositivos") {
-        cb(snapColeccion([]));
-      } else if (ref.ruta) {
-        cb(snapDoc(null));
-      }
-    }
-  });
+async function emitir(adicionales = []) {
+  lecturas = [
+    { id: "t1", casa_id: "CASA_01", nombre: "Casa familiar grande", timestamp: iso(ahora - 1000),
+      medicion: { consumo_w: 1500, tension_v: 221, factor_potencia: 0.95, frecuencia_hz: 50 }, intervalo_s: 5 },
+    { id: "t2", casa_id: "CASA_02", nombre: "Departamento pequeño", timestamp: iso(ahora - 120000),
+      medicion: { consumo_w: 600, tension_v: 219, factor_potencia: 0.9, frecuencia_hz: 50 }, intervalo_s: 5 },
+    ...adicionales,
+  ];
+  await act(async () => {});
+  if (lecturas !== ultimaRespuesta) await act(async () => { jest.advanceTimersByTime(1000); });
 }
 
 beforeAll(() => {
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 });
 beforeEach(() => {
-  firestore.__listeners.length = 0;
-  firestore.__consultas.length = 0;
+  jest.useFakeTimers();
   window.localStorage.clear();
+  lecturas = [];
+  ultimaRespuesta = null;
+  historial = jest.fn(() => responder({ lecturas: [], alertas: [], eventos: [], errores: {} }));
+  global.fetch = jest.fn(async (url) => {
+    const ruta = new URL(url);
+    if (ruta.pathname === "/api/historial") return historial(ruta);
+    if (ruta.pathname === "/api/estado") return { ok: true, json: async () => {
+      ultimaRespuesta = lecturas;
+      return { ok: true, telemetria: lecturas, registro: [],
+        puente: { firestore_habilitado: true, firestore_disponible: true, estado: "online",
+          heartbeat_ts: iso(ahora), mqtt_conectado: true } };
+    } };
+    return { ok: false };
+  });
+});
+afterEach(() => {
+  global.fetch = fetchOriginal;
+  jest.useRealTimers();
 });
 
 test("muestra la pantalla de carga mientras conecta", () => {
+  global.fetch.mockImplementation(() => new Promise(() => {}));
   render(<App />);
-  expect(screen.getByText(/CONECTANDO A FIREBASE/)).toBeInTheDocument();
+  expect(screen.getByText(/CONECTANDO AL PUENTE/)).toBeInTheDocument();
 });
 
-test("lista dispositivos y marca offline al que dejó de reportar", () => {
+test("lista dispositivos y marca offline al que dejó de reportar", async () => {
   render(<App />);
-  emitir();
+  await emitir();
   expect(screen.getAllByText("Casa familiar grande").length).toBeGreaterThan(0);
   expect(screen.getByText("Departamento pequeño")).toBeInTheDocument();
   expect(screen.getByText(/1 offline/)).toBeInTheDocument();
@@ -85,17 +68,22 @@ test("lista dispositivos y marca offline al que dejó de reportar", () => {
 });
 
 test("la pestaña historial consulta Firestore", async () => {
+  historial.mockReturnValue(responder({ lecturas: [{
+    id: "confirmada", casa_id: "CASA_01", timestamp: iso(ahora - 10000), servidor_ts: iso(ahora - 9500),
+    medicion: { consumo_w: 1200, tension_v: 220 },
+  }], alertas: [], eventos: [], errores: {} }));
   render(<App />);
-  emitir();
+  await emitir();
   await act(async () => {
     fireEvent.click(screen.getByRole("tab", { name: /HISTORIAL/ }));
   });
-  // Lecturas, alertas y eventos del dispositivo seleccionado
-  expect(firestore.__consultas.map((q) => q.nombre).sort()).toEqual(["alertas", "eventos", "telemetria"]);
-  expect(await screen.findByText(/No hay lecturas de CASA_01/)).toBeInTheDocument();
+  expect(historial).toHaveBeenCalledTimes(1);
+  expect(historial.mock.calls[0][0].searchParams.get("casa_id")).toBe("CASA_01");
+  expect(screen.getByText(/PUENTE ONLINE · FIRESTORE/)).toBeInTheDocument();
+  expect(await screen.findByText(/2 lecturas · consultado/)).toBeInTheDocument();
 });
 
-test("el desglose sigue la lectura de la vivienda seleccionada", () => {
+test("el desglose sigue la lectura de la vivienda seleccionada", async () => {
   render(<App />);
   const lectura = (encendido) => ({
     id: encendido ? "t3" : "t4", casa_id: "CASA_03", nombre: "Local comercial",
@@ -118,7 +106,7 @@ test("el desglose sigue la lectura de la vivienda seleccionada", () => {
         encendido: true, consumo_activo_w: 1870 },
     ] },
   };
-  emitir([lectura(true), taller]);
+  await emitir([lectura(true), taller]);
   expect(screen.queryByRole("tab", { name: "Electrodomésticos" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByText("Local comercial"));
   fireEvent.click(screen.getByRole("tab", { name: "Electrodomésticos" }));
@@ -131,7 +119,7 @@ test("el desglose sigue la lectura de la vivienda seleccionada", () => {
   expect(within(modelo).getByText("Tensión de fuente")).toBeInTheDocument();
   expect(within(modelo).getByText(/Tensión baja. Umbral/)).toBeInTheDocument();
 
-  emitir([lectura(false), taller]);
+  await emitir([lectura(false), taller]);
   const equipo = within(panel).getByRole("row", { name: /Equipo de prueba Apagado/ });
   expect(within(equipo).getByText("850 W")).toBeInTheDocument();
   expect(within(equipo).getByText("0 W")).toBeInTheDocument();
@@ -165,7 +153,8 @@ test("control manual muestra rechazo, estado confirmado y sobrecarga", async () 
         encendido, consumo_activo_w: encendido ? 3200 : 0 },
     ] },
   });
-  global.fetch = jest.fn(async (_url, opciones) => {
+  global.fetch = jest.fn(async (url, opciones) => {
+    if (new URL(url).port !== "8766") return anterior(url, opciones);
     if (opciones.method === "POST") {
       const orden = JSON.parse(opciones.body);
       if (orden.encendido && limite < 3200) {
@@ -181,7 +170,7 @@ test("control manual muestra rechazo, estado confirmado y sobrecarga", async () 
   });
   try {
     render(<App />);
-    emitir([lectura()]);
+    await emitir([lectura()]);
     fireEvent.click(screen.getByText("Local comercial"));
     fireEvent.click(screen.getByRole("tab", { name: "Electrodomésticos" }));
     const encender = screen.getByRole("button", { name: "Encender Horno" });
@@ -223,7 +212,8 @@ test("el control automático muestra cargas en espera y el resultado del corte",
       ],
     },
   });
-  global.fetch = jest.fn(async (_url, opciones) => {
+  global.fetch = jest.fn(async (url, opciones) => {
+    if (new URL(url).port !== "8766") return anterior(url, opciones);
     if (opciones.method === "POST") modo = JSON.parse(opciones.body).modo;
     const eventos = modo === "manual" ? [] : [{
       timestamp: iso(ahora), origen: "comando", acciones: [{ equipo_id: "aire", accion: "desconectar", motivos: ["potencia"] }],
@@ -234,7 +224,7 @@ test("el control automático muestra cargas en espera y el resultado del corte",
   });
   try {
     render(<App />);
-    emitir([lectura()]);
+    await emitir([lectura()]);
     fireEvent.click(screen.getByText("Local comercial"));
     fireEvent.click(screen.getByRole("tab", { name: "Electrodomésticos" }));
     const selector = screen.getByLabelText("Modo de control");
@@ -249,9 +239,9 @@ test("el control automático muestra cargas en espera y el resultado del corte",
   }
 });
 
-test("centro de notificaciones: abre, muestra el resumen inicial y marca leídas", () => {
+test("centro de notificaciones: abre, muestra el resumen inicial y marca leídas", async () => {
   render(<App />);
-  emitir();
+  await emitir();
   const campana = screen.getByRole("button", { name: /Notificaciones \(1 sin leer\)/ });
   fireEvent.click(campana);
   expect(screen.getByText(/1 dispositivo\(s\) sin datos/, { selector: ".notif-panel *" })).toBeInTheDocument();

@@ -22,6 +22,12 @@ export default function Electrodomesticos({ dispositivo }) {
   const { electrodomesticos, consumo_w, tension_v, limite_w } = ultimo.medicion;
   const modelo = ultimo.medicion.modelo_tension;
   const automatico = ultimo.medicion.control_automatico;
+  const decisiones = new Map();
+  for (const lectura of dispositivo.lecturas) {
+    if (lectura.decision_cargas) decisiones.set(lectura.decision_cargas.timestamp, lectura.decision_cargas);
+  }
+  for (const evento of control.eventos) decisiones.set(evento.timestamp, evento);
+  const eventos = [...decisiones.values()].sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, 30);
   const encendidos = electrodomesticos.filter((equipo) => equipo.encendido);
   const sobrecarga = controlable && consumo_w > limite_w;
   const bloquear = !control.disponible || control.pendiente;
@@ -153,7 +159,7 @@ export default function Electrodomesticos({ dispositivo }) {
           </tbody>
         </table>
       </div>
-      {automatico && <DecisionesCargas estado={automatico} eventos={control.eventos} equipos={electrodomesticos} />}
+      {automatico && <DecisionesCargas estado={automatico} eventos={eventos} equipos={electrodomesticos} />}
       {modelo && <PanelTension ultimo={ultimo} lecturas={dispositivo.lecturas} />}
     </section>
   );

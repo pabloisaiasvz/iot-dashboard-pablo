@@ -9,7 +9,7 @@ const URL_LOCAL = process.env.REACT_APP_LOCAL_API_URL || "http://127.0.0.1:8765/
  */
 export function usePuenteLocal(limite, onNuevas, intervaloMs = 1000) {
   const [estado, setEstado] = useState({
-    disponible: false, docs: [], alertas: [], puente: null, simulador: null, error: null,
+    disponible: false, cargando: true, docs: [], registro: [], puente: null, simulador: null, error: null,
   });
   const callback = useRef(onNuevas);
   const llegadas = useRef(new Map());
@@ -17,10 +17,6 @@ export function usePuenteLocal(limite, onNuevas, intervaloMs = 1000) {
   callback.current = onNuevas;
 
   useEffect(() => {
-    // Los tests unitarios del dashboard simulan Firestore; no necesitan abrir
-    // un servidor local ni temporizadores adicionales.
-    if (process.env.NODE_ENV === "test") return undefined;
-
     let activo = true;
     let timer = null;
     let controller = null;
@@ -31,7 +27,8 @@ export function usePuenteLocal(limite, onNuevas, intervaloMs = 1000) {
         const respuesta = await fetch(URL_LOCAL, { cache: "no-store", signal: controller.signal });
         if (!respuesta.ok) throw new Error(`HTTP ${respuesta.status}`);
         const data = await respuesta.json();
-        if (!activo || !data?.ok) return;
+        if (!activo) return;
+        if (!data?.ok) throw new Error("Respuesta del puente inválida.");
 
         const ahora = Date.now();
         const fuente = Array.isArray(data.telemetria) ? data.telemetria.slice(0, limite) : [];
@@ -40,18 +37,21 @@ export function usePuenteLocal(limite, onNuevas, intervaloMs = 1000) {
         const docs = fuente.map((d) => {
           const id = d.id || `local-${d.casa_id}-${d.seq}-${d.recibido_ts || d.timestamp}`;
           ids.add(id);
-          if (!llegadas.current.has(id)) {
-            llegadas.current.set(id, ahora);
-            if (inicializado.current) nuevas.push({ ...d, id, _llegadaMs: ahora });
-          }
-          return { ...d, id, _llegadaMs: llegadas.current.get(id) };
+          const nueva = !llegadas.current.has(id);
+          if (nueva) llegadas.current.set(id, { local: inicializado.current ? ahora : null, firestore: null });
+          const llegada = llegadas.current.get(id);
+          if (d.servidor_ts && llegada.local != null && llegada.firestore == null) llegada.firestore = ahora;
+          const doc = { ...d, id, _llegadaMs: llegada.local, _llegadaFirestoreMs: llegada.firestore };
+          if (nueva && inicializado.current) nuevas.push(doc);
+          return doc;
         });
         for (const id of llegadas.current.keys()) if (!ids.has(id)) llegadas.current.delete(id);
         inicializado.current = true;
         setEstado({
           disponible: true,
+          cargando: false,
           docs,
-          alertas: Array.isArray(data.alertas) ? data.alertas : [],
+          registro: Array.isArray(data.registro) ? data.registro : [],
           puente: data.puente || null,
           simulador: data.simulador || null,
           error: null,
@@ -59,7 +59,7 @@ export function usePuenteLocal(limite, onNuevas, intervaloMs = 1000) {
         if (nuevas.length && callback.current) callback.current(nuevas);
       } catch (error) {
         if (!activo || error?.name === "AbortError") return;
-        setEstado((prev) => ({ ...prev, disponible: false, error }));
+        setEstado((prev) => ({ ...prev, disponible: false, cargando: false, error }));
       } finally {
         if (activo) timer = setTimeout(cargar, intervaloMs);
       }

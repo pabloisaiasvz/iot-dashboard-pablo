@@ -52,13 +52,13 @@ describe("evaluarEstado: conectividad", () => {
     expect(r[0].severidad).toBe("ok");
   });
 
-  test("sin Firestore tampoco se notifican dispositivos", () => {
+  test("sin Firestore el puente local todavía notifica cambios de los dispositivos", () => {
     const m = crearMotor();
     evaluarEstado(m, ctx([dispositivo("A", "online")]));
     const n = evaluarEstado(m, ctx([dispositivo("A", "offline")], { firestoreOnline: false }));
-    expect(n.map((x) => x.clave)).toEqual(["firestore"]);
+    expect(n.map((x) => x.clave)).toEqual(["firestore", "offline:A"]);
     const r = evaluarEstado(m, ctx([dispositivo("A", "online")]));
-    expect(r.map((x) => `${x.clave}:${x.severidad}`)).toEqual(["firestore:ok"]);
+    expect(r.map((x) => `${x.clave}:${x.severidad}`)).toEqual(["firestore:ok", "online:A:ok"]);
   });
 
   test("dispositivo nuevo", () => {

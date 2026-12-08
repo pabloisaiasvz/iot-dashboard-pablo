@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./css/styles.css";
 import { EN_VIVO } from "./config";
 import { useAhora } from "./hooks/useAhora";
-import { qDispositivos, useColeccion, useDocumento, useTelemetriaEnVivo } from "./hooks/useFirestore";
 import { useNotificaciones } from "./hooks/useNotificaciones";
 import { usePuenteLocal } from "./hooks/usePuenteLocal";
 import { agruparDispositivos, aplicarConectividad, configConectividad, estadoPuente, etiquetaFuente, resumenFlota } from "./utils/dispositivos";
@@ -47,50 +46,32 @@ export default function Dashboard() {
     if (salida.length) notificar(salida);
   }, [notificar]);
 
-  // Real-time listeners
-  const tel = useTelemetriaEnVivo(EN_VIVO.limiteLecturas, onNuevas);
-  const registro = useColeccion(qDispositivos);
-  const puenteDoc = useDocumento("sistema/puente");
-  const simDoc = useDocumento("sistema/simulador");
-
-  // Si Firestore no puede guardar por red o cuota, el subscriber entrega la
-  // misma telemetría por localhost. Cuando vuelve Firestore, ambas fuentes
-  // siguen disponibles sin interrumpir la presentación.
   const local = usePuenteLocal(EN_VIVO.limiteLecturas, onNuevas);
-  const canalLocal = local.disponible && local.docs.length > 0;
-  const docsVivos = canalLocal ? local.docs : tel.docs;
-  const puenteData = local.disponible && local.puente ? local.puente : puenteDoc.data;
-  const simData = local.disponible && local.simulador ? local.simulador : simDoc.data;
+  const { docs: docsVivos, registro, puente: puenteData, simulador: simData } = local;
 
   const cfgCon = useMemo(() => configConectividad(puenteData), [puenteData]);
-  const grupos = useMemo(() => agruparDispositivos(docsVivos, registro.docs), [docsVivos, registro.docs]);
+  const grupos = useMemo(() => agruparDispositivos(docsVivos, registro), [docsVivos, registro]);
   const dispositivos = useMemo(() => aplicarConectividad(grupos, ahora, cfgCon), [grupos, ahora, cfgCon]);
-  const puente = useMemo(() => estadoPuente(puenteData, ahora, cfgCon), [puenteData, ahora, cfgCon]);
+  const puente = useMemo(() => local.disponible
+    ? estadoPuente(puenteData, ahora, cfgCon) : { estado: "detenido" }, [local.disponible, puenteData, ahora, cfgCon]);
   const simEstado = estadoSimulador(simData, ahora);
-  const firestoreOnline = local.disponible ? true : (tel.cargando ? null : !tel.desdeCache);
-  const listo = local.disponible || (!tel.cargando && !registro.cargando && !puenteDoc.cargando && !simDoc.cargando);
+  const firestoreOnline = local.disponible && puenteData?.firestore_habilitado
+    ? puenteData.firestore_disponible ?? null : null;
 
   // Evaluación periódica: transiciones online/offline, puente, Firestore, simulador
   useEffect(() => {
-    if (!listo) return;
+    if (local.cargando) return;
     const salida = evaluarEstado(motor.current, {
       dispositivos, puente, firestoreOnline, simulador: simData, ahora,
     });
     if (salida.length) notificar(salida);
-  }, [listo, dispositivos, puente, firestoreOnline, simData, ahora, notificar]);
+  }, [local.cargando, dispositivos, puente, firestoreOnline, simData, ahora, notificar]);
 
   const seleccionar = useCallback((casaId) => setSelected(casaId), []);
 
-  if (tel.cargando && !local.disponible) return (
+  if (local.cargando) return (
     <div className="loading-screen">
-      <div className="loading-text">CONECTANDO A FIREBASE...</div>
-    </div>
-  );
-
-  if (tel.error && !local.disponible) return (
-    <div className="error-screen">
-      <div className="error-title">ERROR DE CONEXIÓN</div>
-      <div className="error-msg">{tel.error.message}</div>
+      <div className="loading-text">CONECTANDO AL PUENTE...</div>
     </div>
   );
 
@@ -107,10 +88,12 @@ export default function Dashboard() {
   const latGlobal = latProms.length ? latProms.reduce((a, b) => a + b, 0) / latProms.length : null;
 
   const infraProblemas = [];
-  if (firestoreOnline === false) {
-    infraProblemas.push(["danger", "Sin conexión con Firestore: se muestran datos en caché y el estado de los dispositivos no es confiable."]);
+  if (!local.disponible) {
+    infraProblemas.push(["danger", "El puente local está detenido o no responde. Ejecutá subscriber_firebase.py para volver a recibir datos."]);
+  } else if (firestoreOnline === false) {
+    infraProblemas.push(["warning", "Firestore no confirmó las últimas escrituras. La telemetría en vivo sigue llegando por el puente local."]);
   }
-  if (["caido", "detenido", "sin-broker"].includes(puente.estado)) {
+  if (local.disponible && ["caido", "detenido", "sin-broker"].includes(puente.estado)) {
     const txt = {
       caido: `Puente MQTT → Firestore caído (último heartbeat ${fmtHace(ahora - (puente.edadS ?? 0) * 1000, ahora)}). No se guardan datos nuevos: los dispositivos figurarán offline.`,
       detenido: "El puente MQTT → Firestore está detenido. Ejecutá subscriber_firebase.py para volver a recibir datos.",
@@ -118,11 +101,6 @@ export default function Dashboard() {
     }[puente.estado];
     infraProblemas.push([puente.estado === "sin-broker" ? "warning" : "danger", txt]);
   }
-  const sinPermisos = [registro.error, puenteDoc.error, simDoc.error].some((e) => e?.code === "permission-denied");
-  if (sinPermisos) {
-    infraProblemas.push(["warning", "Las reglas de Firestore no permiten leer dispositivos/ o sistema/: la detección offline funciona solo con la ventana en vivo (ver README)."]);
-  }
-
   return (
     <div className="dashboard-container" data-theme={theme}>
       {/* ── HEADER ── */}
@@ -153,7 +131,7 @@ export default function Dashboard() {
             <span className="sistema-chip" title={puenteData ? `Heartbeat ${fmtHace(ahora - (puente.edadS ?? 0) * 1000, ahora)} · RTT broker ${fmtMs(puenteData.rtt_broker_ms)}` : "Sin datos de sistema/puente"}>
               <span className="estado-dot" style={{ background: colorEstado(puente.estado) }} />
               PUENTE {TEXTO_PUENTE[puente.estado]}
-              {local.disponible && " · LOCAL"}
+              {local.disponible && (firestoreOnline ? " · FIRESTORE" : " · LOCAL")}
               {puente.estado === "online" && puenteData?.rtt_broker_ms != null && ` · ${fmtMs(puenteData.rtt_broker_ms)}`}
             </span>
             <span className="sistema-chip" title={simData?.evento ? `Último estado: ${simData.evento}` : "Sin datos de sistema/simulador"}>
@@ -166,9 +144,9 @@ export default function Dashboard() {
           <button className="theme-toggle-btn" onClick={toggleTheme}>
             {theme === "dark" ? "☀ LIGHT" : "🌙 DARK"}
           </button>
-          <div className={`live-indicator ${firestoreOnline === false ? "desconectado" : ""}`}>
+          <div className={`live-indicator ${!local.disponible ? "desconectado" : ""}`}>
             <div className="live-dot" />
-            <span className="live-text">{firestoreOnline === false ? "SIN CONEXIÓN" : "EN VIVO"}</span>
+            <span className="live-text">{local.disponible ? "EN VIVO" : "SIN CONEXIÓN"}</span>
           </div>
         </div>
       </div>
