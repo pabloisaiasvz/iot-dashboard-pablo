@@ -4,7 +4,8 @@ import { EN_VIVO } from "./config";
 import { useAhora } from "./hooks/useAhora";
 import { qDispositivos, useColeccion, useDocumento, useTelemetriaEnVivo } from "./hooks/useFirestore";
 import { useNotificaciones } from "./hooks/useNotificaciones";
-import { agruparDispositivos, aplicarConectividad, configConectividad, estadoPuente, resumenFlota } from "./utils/dispositivos";
+import { usePuenteLocal } from "./hooks/usePuenteLocal";
+import { agruparDispositivos, aplicarConectividad, configConectividad, estadoPuente, etiquetaFuente, resumenFlota } from "./utils/dispositivos";
 import { crearMotor, estadoSimulador, evaluarEstado, evaluarLectura } from "./utils/motorNotificaciones";
 import { fmtDuracion, fmtHace, fmtMs } from "./utils/formato";
 import { tieneAnomalia } from "./utils/telemetria";
@@ -12,6 +13,7 @@ import { EstadoBadge, LatenciaChip } from "./components/Indicadores";
 import { CentroNotificaciones, Toasts } from "./components/Notificaciones";
 import VistaEnVivo from "./components/VistaEnVivo";
 import HistorialDispositivo from "./components/HistorialDispositivo";
+import Electrodomesticos from "./components/Electrodomesticos";
 
 const TEXTO_PUENTE = {
   online: "ONLINE", "sin-broker": "SIN BROKER", caido: "CAÍDO", detenido: "DETENIDO", desconocido: "—",
@@ -51,32 +53,41 @@ export default function Dashboard() {
   const puenteDoc = useDocumento("sistema/puente");
   const simDoc = useDocumento("sistema/simulador");
 
-  const cfgCon = useMemo(() => configConectividad(puenteDoc.data), [puenteDoc.data]);
-  const grupos = useMemo(() => agruparDispositivos(tel.docs, registro.docs), [tel.docs, registro.docs]);
+  // Si Firestore no puede guardar por red o cuota, el subscriber entrega la
+  // misma telemetría por localhost. Cuando vuelve Firestore, ambas fuentes
+  // siguen disponibles sin interrumpir la presentación.
+  const local = usePuenteLocal(EN_VIVO.limiteLecturas, onNuevas);
+  const canalLocal = local.disponible && local.docs.length > 0;
+  const docsVivos = canalLocal ? local.docs : tel.docs;
+  const puenteData = local.disponible && local.puente ? local.puente : puenteDoc.data;
+  const simData = local.disponible && local.simulador ? local.simulador : simDoc.data;
+
+  const cfgCon = useMemo(() => configConectividad(puenteData), [puenteData]);
+  const grupos = useMemo(() => agruparDispositivos(docsVivos, registro.docs), [docsVivos, registro.docs]);
   const dispositivos = useMemo(() => aplicarConectividad(grupos, ahora, cfgCon), [grupos, ahora, cfgCon]);
-  const puente = useMemo(() => estadoPuente(puenteDoc.data, ahora, cfgCon), [puenteDoc.data, ahora, cfgCon]);
-  const simEstado = estadoSimulador(simDoc.data, ahora);
-  const firestoreOnline = tel.cargando ? null : !tel.desdeCache;
-  const listo = !tel.cargando && !registro.cargando && !puenteDoc.cargando && !simDoc.cargando;
+  const puente = useMemo(() => estadoPuente(puenteData, ahora, cfgCon), [puenteData, ahora, cfgCon]);
+  const simEstado = estadoSimulador(simData, ahora);
+  const firestoreOnline = local.disponible ? true : (tel.cargando ? null : !tel.desdeCache);
+  const listo = local.disponible || (!tel.cargando && !registro.cargando && !puenteDoc.cargando && !simDoc.cargando);
 
   // Evaluación periódica: transiciones online/offline, puente, Firestore, simulador
   useEffect(() => {
     if (!listo) return;
     const salida = evaluarEstado(motor.current, {
-      dispositivos, puente, firestoreOnline, simulador: simDoc.data, ahora,
+      dispositivos, puente, firestoreOnline, simulador: simData, ahora,
     });
     if (salida.length) notificar(salida);
-  }, [listo, dispositivos, puente, firestoreOnline, simDoc.data, ahora, notificar]);
+  }, [listo, dispositivos, puente, firestoreOnline, simData, ahora, notificar]);
 
   const seleccionar = useCallback((casaId) => setSelected(casaId), []);
 
-  if (tel.cargando) return (
+  if (tel.cargando && !local.disponible) return (
     <div className="loading-screen">
       <div className="loading-text">CONECTANDO A FIREBASE...</div>
     </div>
   );
 
-  if (tel.error) return (
+  if (tel.error && !local.disponible) return (
     <div className="error-screen">
       <div className="error-title">ERROR DE CONEXIÓN</div>
       <div className="error-msg">{tel.error.message}</div>
@@ -84,12 +95,14 @@ export default function Dashboard() {
   );
 
   const selDispositivo = dispositivos.find((d) => d.casa_id === selected) || dispositivos[0];
+  const tieneElectrodomesticos = Array.isArray(selDispositivo?.ultimo?.medicion?.electrodomesticos);
+  const vistaActiva = vista === "electrodomesticos" && !tieneElectrodomesticos ? "vivo" : vista;
 
   // Global stats
   const flota = resumenFlota(dispositivos);
   const activos = dispositivos.filter((d) => d.conectividad.estado !== "offline" && d.conectividad.estado !== "sin-datos");
   const totalConsumo = activos.reduce((s, d) => s + (d.ultimo?.medicion?.consumo_w || 0), 0);
-  const alertCount = tel.docs.filter((d) => tieneAnomalia(d.medicion)).length;
+  const alertCount = docsVivos.filter((d) => tieneAnomalia(d.medicion)).length;
   const latProms = activos.map((d) => d.latencia?.stats?.prom).filter((v) => v != null);
   const latGlobal = latProms.length ? latProms.reduce((a, b) => a + b, 0) / latProms.length : null;
 
@@ -137,12 +150,13 @@ export default function Dashboard() {
           </div>
 
           <div className="sistema-chips">
-            <span className="sistema-chip" title={puenteDoc.data ? `Heartbeat ${fmtHace(ahora - (puente.edadS ?? 0) * 1000, ahora)} · RTT broker ${fmtMs(puenteDoc.data.rtt_broker_ms)}` : "Sin datos de sistema/puente"}>
+            <span className="sistema-chip" title={puenteData ? `Heartbeat ${fmtHace(ahora - (puente.edadS ?? 0) * 1000, ahora)} · RTT broker ${fmtMs(puenteData.rtt_broker_ms)}` : "Sin datos de sistema/puente"}>
               <span className="estado-dot" style={{ background: colorEstado(puente.estado) }} />
               PUENTE {TEXTO_PUENTE[puente.estado]}
-              {puente.estado === "online" && puenteDoc.data?.rtt_broker_ms != null && ` · ${fmtMs(puenteDoc.data.rtt_broker_ms)}`}
+              {local.disponible && " · LOCAL"}
+              {puente.estado === "online" && puenteData?.rtt_broker_ms != null && ` · ${fmtMs(puenteData.rtt_broker_ms)}`}
             </span>
-            <span className="sistema-chip" title={simDoc.data?.evento ? `Último estado: ${simDoc.data.evento}` : "Sin datos de sistema/simulador"}>
+            <span className="sistema-chip" title={simData?.evento ? `Último estado: ${simData.evento}` : "Sin datos de sistema/simulador"}>
               <span className="estado-dot" style={{ background: colorEstado(simEstado) }} />
               SIMULADOR {TEXTO_SIMULADOR[simEstado]}
             </span>
@@ -198,6 +212,7 @@ export default function Dashboard() {
                   </div>
                   <div className="casa-name" style={{ fontSize: 9, color: "var(--text-muted)" }}>
                     {casa.casa_id}
+                    {etiquetaFuente(casa.fuente) && <span className={`fuente-badge fuente-${casa.fuente}`}>{etiquetaFuente(casa.fuente)}</span>}
                   </div>
                   <div className="casa-row-footer">
                     <span className="casa-consumo">
@@ -221,12 +236,17 @@ export default function Dashboard() {
           {selDispositivo ? (
             <>
               <div className="tabs" role="tablist">
-                <button type="button" role="tab" aria-selected={vista === "vivo"} className={vista === "vivo" ? "activo" : ""} onClick={() => setVista("vivo")}>● EN VIVO</button>
-                <button type="button" role="tab" aria-selected={vista === "historial"} className={vista === "historial" ? "activo" : ""} onClick={() => setVista("historial")}>⏱ HISTORIAL</button>
+                <button type="button" role="tab" aria-selected={vistaActiva === "vivo"} className={vistaActiva === "vivo" ? "activo" : ""} onClick={() => setVista("vivo")}>● EN VIVO</button>
+                <button type="button" role="tab" aria-selected={vistaActiva === "historial"} className={vistaActiva === "historial" ? "activo" : ""} onClick={() => setVista("historial")}>⏱ HISTORIAL</button>
+                {tieneElectrodomesticos && (
+                  <button type="button" id="tab-electrodomesticos" role="tab" aria-controls="panel-electrodomesticos"
+                    aria-selected={vistaActiva === "electrodomesticos"} className={vistaActiva === "electrodomesticos" ? "activo" : ""}
+                    onClick={() => setVista("electrodomesticos")}>Electrodomésticos</button>
+                )}
               </div>
-              {vista === "vivo"
-                ? <VistaEnVivo dispositivo={selDispositivo} puente={puenteDoc.data} ahora={ahora} />
-                : <HistorialDispositivo casaId={selDispositivo.casa_id} nombre={selDispositivo.nombre} cfgConectividad={cfgCon} />}
+              {vistaActiva === "vivo" && <VistaEnVivo dispositivo={selDispositivo} puente={puenteData} ahora={ahora} />}
+              {vistaActiva === "historial" && <HistorialDispositivo casaId={selDispositivo.casa_id} nombre={selDispositivo.nombre} cfgConectividad={cfgCon} lecturasLocales={local.docs} />}
+              {vistaActiva === "electrodomesticos" && <Electrodomesticos key={selDispositivo.casa_id} dispositivo={selDispositivo} />}
             </>
           ) : (
             <div className="panel nota">No hay dispositivos todavía. Verificá que el simulador y el puente estén corriendo.</div>

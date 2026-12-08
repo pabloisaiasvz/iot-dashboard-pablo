@@ -2,7 +2,8 @@ import { memo, useMemo } from "react";
 import { Area, AreaChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { EN_VIVO, UMBRALES } from "../config";
 import { fmtDate, fmtDateTime, fmtDuracion, fmtHace, fmtTime } from "../utils/formato";
-import { calcularLatencia, detectarAnomalias } from "../utils/telemetria";
+import { calcularLatencia, detectarAnomalias, umbralTensionBaja } from "../utils/telemetria";
+import { etiquetaFuente } from "../utils/dispositivos";
 import { EstadoBadge, Gauge, LatenciaChip, MetricCard } from "./Indicadores";
 import PanelLatencia from "./PanelLatencia";
 
@@ -106,7 +107,8 @@ export default function VistaEnVivo({ dispositivo, puente, ahora }) {
   const con = d.conectividad || {};
   const offline = con.estado === "offline" || con.estado === "sin-datos";
 
-  const tensionColor = severityColor(m.tension_v, U.tensionMin, U.tensionMax, U.tensionWarn);
+  const tensionMin = umbralTensionBaja(m);
+  const tensionColor = severityColor(m.tension_v, tensionMin, U.tensionMax, U.tensionWarn);
   const consumoColor = severityColor(m.consumo_w, 0, U.consumoMax, U.consumoWarn);
   const fpColor = m.factor_potencia >= U.fpMin ? "var(--color-success)" : "var(--color-danger)";
   const altoConsumo = m.consumo_w > 4000;
@@ -127,6 +129,7 @@ export default function VistaEnVivo({ dispositivo, puente, ahora }) {
         <div>
           <div className="casa-title">
             {d.casa_id} — {d.nombre} <EstadoBadge conectividad={con} />
+            {etiquetaFuente(d.fuente) && <span className={`fuente-badge fuente-${d.fuente}`}>{etiquetaFuente(d.fuente)}</span>}
           </div>
           <div className="casa-last-update">
             Última actualización: {ultimo.timestamp ? fmtDate(ultimo.timestamp) : "—"} · {fmtHace(d.ultimoVistoMs, ahora)}
@@ -147,7 +150,7 @@ export default function VistaEnVivo({ dispositivo, puente, ahora }) {
 
       {/* Gauges */}
       <div className={`panel gauges-container ${offline ? "atenuado" : ""}`}>
-        <Gauge value={m.tension_v} max={260} label="TENSIÓN" unit="V" color={tensionColor} subtitle={m.tension_v < U.tensionMin ? "⚠ BAJA" : m.tension_v > U.tensionMax ? "⚠ ALTA" : "NORMAL"} />
+        <Gauge value={m.tension_v} max={260} label={m.modelo_tension ? "TENSIÓN ESTIMADA" : "TENSIÓN"} unit="V" color={tensionColor} subtitle={m.tension_v < tensionMin ? "⚠ BAJA" : m.tension_v > U.tensionMax ? "⚠ ALTA" : "NORMAL"} />
         <Gauge value={m.consumo_w} max={5000} label="CONSUMO" unit="W" color={consumoColor} subtitle={m.consumo_w > U.consumoMax ? "⚠ PICO" : "NORMAL"} />
         <Gauge value={m.corriente_a} max={25} label="CORRIENTE" unit="A" color="var(--color-purple)" />
         <Gauge value={m.factor_potencia ? m.factor_potencia * 100 : null} max={100} label="FACTOR POT." unit="%" color={fpColor} subtitle={m.factor_potencia < U.fpMin ? "⚠ BAJO" : "OK"} />
@@ -158,7 +161,7 @@ export default function VistaEnVivo({ dispositivo, puente, ahora }) {
       <div className={`metrics-grid ${offline ? "atenuado" : ""}`}>
         <MetricCard label="Potencia Aparente" value={m.potencia_aparente_va} unit="VA" icon="〜" color="var(--color-purple)" />
         <MetricCard label="Potencia Reactiva" value={m.potencia_reactiva_var} unit="VAR" icon="φ" color="var(--color-pink)" />
-        <MetricCard label="Factor Horario" value={m.factor_horario} unit="" icon="⏱" color="#74b9ff" sub="Multiplicador consumo" />
+        <MetricCard label="Factor Horario" value={m.factor_horario} unit="" icon="⏱" color="#74b9ff" sub={m.limite_w != null ? "Perfil de la vivienda · equipos bajo control manual" : m.electrodomesticos ? "Modula los ciclos de uso" : "Multiplicador consumo"} />
         <MetricCard label="Hora UTC" value={m.hora_utc} unit="h" icon="🌐" color="#55efc4" />
       </div>
 
@@ -187,7 +190,7 @@ export default function VistaEnVivo({ dispositivo, puente, ahora }) {
                   <tr key={row.id} className="telemetry-row">
                     <td style={{ color: "var(--text-secondary)" }}>{fmtDateTime(row.timestamp)}</td>
                     <td style={{ color: "var(--color-info)" }}>{row.nombre}</td>
-                    <td style={{ color: m2.tension_v < U.tensionMin || m2.tension_v > U.tensionMax ? "var(--color-danger)" : "var(--text-primary)" }}>{m2.tension_v?.toFixed(1)}</td>
+                    <td style={{ color: m2.tension_v < umbralTensionBaja(m2) || m2.tension_v > U.tensionMax ? "var(--color-danger)" : "var(--text-primary)" }}>{m2.tension_v?.toFixed(1)}</td>
                     <td style={{ color: m2.consumo_w > U.consumoMax ? "var(--color-danger)" : "var(--text-primary)" }}>{m2.consumo_w?.toFixed(0)}</td>
                     <td style={{ color: "var(--text-primary)" }}>{m2.corriente_a?.toFixed(2)}</td>
                     <td style={{ color: m2.factor_potencia < U.fpMin ? "var(--color-danger)" : "var(--color-success)" }}>{m2.factor_potencia?.toFixed(3)}</td>

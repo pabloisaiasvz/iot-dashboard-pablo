@@ -8,6 +8,12 @@ import {
   tsMs, vistoMs, calcularLatencia, estadisticas, estadoConectividad, detectarAnomalias,
 } from "./telemetria";
 
+export function etiquetaFuente(fuente) {
+  if (fuente === "proteus_serial") return "PROTEUS";
+  if (fuente === "simulador_python") return "PYTHON";
+  return fuente ? String(fuente).toUpperCase() : null;
+}
+
 /**
  * Agrupa por casa_id. `docs` viene ordenado por timestamp descendente y cada
  * doc puede traer `_llegadaMs` (hora en que llegó al navegador en vivo).
@@ -22,9 +28,11 @@ export function agruparDispositivos(docs, registro = [], cfgLat = LATENCIA) {
     mapa.set(id, {
       casa_id: id,
       nombre: r.nombre || id,
+      fuente: r.fuente || null,
       ultimo: r.ultima_medicion
         ? { casa_id: id, nombre: r.nombre, medicion: r.ultima_medicion, timestamp: r.ultimo_ts,
-            evento_red: r.evento_red, intervalo_s: r.intervalo_s, desdeRegistro: true }
+            evento_red: r.evento_red, intervalo_s: r.intervalo_s, fuente: r.fuente,
+            puerto: r.puerto, seq: r.seq, version: r.version, desdeRegistro: true }
         : null,
       ultimoVistoMs: tsMs(r.ultimo_recibido_ts) ?? tsMs(r.ultimo_ts),
       intervaloS: r.intervalo_s ?? null,
@@ -38,7 +46,7 @@ export function agruparDispositivos(docs, registro = [], cfgLat = LATENCIA) {
     if (!id) continue;
     let e = mapa.get(id);
     if (!e) {
-      e = { casa_id: id, nombre: d.nombre || id, ultimo: null, ultimoVistoMs: null,
+      e = { casa_id: id, nombre: d.nombre || id, fuente: d.fuente || null, ultimo: null, ultimoVistoMs: null,
             intervaloS: null, lecturas: [], registro: null };
       mapa.set(id, e);
     }
@@ -46,12 +54,17 @@ export function agruparDispositivos(docs, registro = [], cfgLat = LATENCIA) {
     const visto = vistoMs(d, d._llegadaMs);
     if (visto != null && (e.ultimoVistoMs == null || visto > e.ultimoVistoMs)) e.ultimoVistoMs = visto;
     // La primera lectura en vivo es la más nueva (orden desc) y pisa al registro
+    let actualizoUltimo = false;
     if (!e.ultimo || e.ultimo.desdeRegistro) {
       const tReg = tsMs(e.ultimo?.timestamp);
       const tDoc = tsMs(d.timestamp);
-      if (!e.ultimo || tReg == null || (tDoc != null && tDoc >= tReg)) e.ultimo = d;
+      if (!e.ultimo || tReg == null || (tDoc != null && tDoc >= tReg)) {
+        e.ultimo = d;
+        actualizoUltimo = true;
+      }
     }
-    if (d.nombre) e.nombre = d.nombre;
+    if (actualizoUltimo && d.nombre) e.nombre = d.nombre;
+    if (actualizoUltimo && d.fuente) e.fuente = d.fuente;
     if (d.intervalo_s && e.intervaloS == null) e.intervaloS = d.intervalo_s;
   }
 

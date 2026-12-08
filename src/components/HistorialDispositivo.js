@@ -7,7 +7,7 @@ import { useHistorial } from "../hooks/useHistorial";
 import { aInputLocal, fmtDateTime, fmtDuracion, fmtMs, fmtNum } from "../utils/formato";
 import {
   aCSV, calcularLatencia, contarPorTipo, cortarEnHuecos, detectarAnomalias, detectarHuecos, disponibilidad,
-  energiaKWh, estadisticas, reducirLTTB, tsMs, umbralOfflineS,
+  energiaKWh, estadisticas, reducirLTTB, tsMs, umbralOfflineS, umbralTensionBaja,
 } from "../utils/telemetria";
 import { TIPOS_ANOMALIA } from "../utils/motorNotificaciones";
 import { AlertBadge, MetricCard } from "./Indicadores";
@@ -57,7 +57,7 @@ function ErrorConsulta({ titulo, error }) {
   );
 }
 
-export default function HistorialDispositivo({ casaId, nombre, cfgConectividad = CONECTIVIDAD }) {
+export default function HistorialDispositivo({ casaId, nombre, cfgConectividad = CONECTIVIDAD, lecturasLocales = [] }) {
   const [rangoId, setRangoId] = useState(HISTORIAL.rangoDefault);
   const [ventanaCustom, setVentanaCustom] = useState(null);
   const [refresco, setRefresco] = useState(0);
@@ -77,6 +77,17 @@ export default function HistorialDispositivo({ casaId, nombre, cfgConectividad =
   );
 
   const h = useHistorial(casaId, ventana.desdeMs, ventana.hastaMs, limite);
+
+  const lecturas = useMemo(() => {
+    const unicas = new Map();
+    for (const l of h.lecturas) unicas.set(l.id || `${l.casa_id}-${l.seq}-${l.timestamp}`, l);
+    for (const l of lecturasLocales) {
+      const t = tsMs(l.timestamp);
+      if (l.casa_id !== casaId || t == null || t < ventana.desdeMs || t > ventana.hastaMs) continue;
+      unicas.set(l.id || `${l.casa_id}-${l.seq}-${l.timestamp}`, l);
+    }
+    return [...unicas.values()].sort((a, b) => (tsMs(a.timestamp) || 0) - (tsMs(b.timestamp) || 0)).slice(-limite);
+  }, [h.lecturas, lecturasLocales, casaId, ventana, limite]);
 
   useEffect(() => { setPagina(0); }, [casaId]);
 
@@ -103,7 +114,6 @@ export default function HistorialDispositivo({ casaId, nombre, cfgConectividad =
   };
 
   const analisis = useMemo(() => {
-    const lecturas = h.lecturas;
     const intervalo = modaIntervalo(lecturas);
     const umbral = umbralOfflineS(intervalo, cfgConectividad);
     const primera = tsMs(lecturas[0]?.timestamp);
@@ -123,6 +133,7 @@ export default function HistorialDispositivo({ casaId, nombre, cfgConectividad =
       t: tsMs(l.timestamp),
       consumo: l.medicion?.consumo_w ?? null,
       tension: l.medicion?.tension_v ?? null,
+      umbralTension: umbralTensionBaja(l.medicion),
       fp: l.medicion?.factor_potencia != null ? l.medicion.factor_potencia * 100 : null,
       frecuencia: l.medicion?.frecuencia_hz ?? null,
       latencia: lat[i] && !lat[i].reenviado ? (lat[i].hastaFirestore ?? lat[i].hastaPuente) : null,
@@ -136,6 +147,7 @@ export default function HistorialDispositivo({ casaId, nombre, cfgConectividad =
       energia: energiaKWh(lecturas, umbral),
       consumo: serie((l) => l.medicion?.consumo_w),
       tension: serie((l) => l.medicion?.tension_v),
+      tensionCalculada: lecturas.some((l) => l.medicion?.modelo_tension),
       fp: serie((l) => l.medicion?.factor_potencia),
       frecuencia: serie((l) => l.medicion?.frecuencia_hz),
       latencia: estadisticas(lat.filter((x) => x && !x.reenviado).map((x) => x.hastaFirestore ?? x.hastaPuente)),
@@ -144,7 +156,7 @@ export default function HistorialDispositivo({ casaId, nombre, cfgConectividad =
       conAnomalia: lecturas.filter((l) => detectarAnomalias(l.medicion).length > 0).length,
       perdidos: lecturas.reduce((s, l) => s + (l.perdidos_previos || 0), 0),
     };
-  }, [h.lecturas, h.truncado, h.cargadoMs, ventana, cfgConectividad]);
+  }, [lecturas, h.truncado, h.cargadoMs, ventana, cfgConectividad]);
 
   // Línea de tiempo: eventos del puente + alertas (o anomalías derivadas si no hay colección alertas)
   const timeline = useMemo(() => {
@@ -166,7 +178,7 @@ export default function HistorialDispositivo({ casaId, nombre, cfgConectividad =
     return [...eventos, ...alertas].filter((x) => x.ts != null).sort((a, b) => b.ts - a.ts);
   }, [h.eventos, h.alertas, analisis.anomaliasLect]);
 
-  const filas = useMemo(() => h.lecturas.slice().reverse(), [h.lecturas]);
+  const filas = useMemo(() => lecturas.slice().reverse(), [lecturas]);
   const totalPaginas = Math.max(1, Math.ceil(filas.length / HISTORIAL.filasPorPagina));
   const paginaActual = Math.min(pagina, totalPaginas - 1);
   const filasPagina = filas.slice(paginaActual * HISTORIAL.filasPorPagina, (paginaActual + 1) * HISTORIAL.filasPorPagina);
@@ -189,10 +201,10 @@ export default function HistorialDispositivo({ casaId, nombre, cfgConectividad =
 
   const exportar = () => {
     const fecha = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
-    descargar(`historial_${casaId}_${fecha}.csv`, aCSV(h.lecturas));
+    descargar(`historial_${casaId}_${fecha}.csv`, aCSV(lecturas));
   };
 
-  const hayDatos = h.lecturas.length > 0;
+  const hayDatos = lecturas.length > 0;
   const colorDisp = analisis.disponibilidad == null ? "var(--text-secondary)"
     : analisis.disponibilidad >= 99 ? "var(--color-success)"
       : analisis.disponibilidad >= 90 ? "var(--color-warning)" : "var(--color-danger)";
@@ -229,7 +241,7 @@ export default function HistorialDispositivo({ casaId, nombre, cfgConectividad =
       </div>
 
       <div className="historial-estado">
-        {nombre} · {fmtDateTime(analisis.desde)} → {fmtDateTime(analisis.hasta)} · {h.lecturas.length} lecturas
+        {nombre} · {fmtDateTime(analisis.desde)} → {fmtDateTime(analisis.hasta)} · {lecturas.length} lecturas
         {h.cargadoMs && ` · consultado ${fmtDateTime(h.cargadoMs)}`}
       </div>
 
@@ -263,7 +275,7 @@ export default function HistorialDispositivo({ casaId, nombre, cfgConectividad =
               sub={`mín ${fmtNum(analisis.fp.min, 3)}`} />
             <MetricCard label="Frecuencia" texto={fmtNum(analisis.frecuencia.prom, 2)} unit="Hz" icon="∿" color="var(--color-pink)"
               sub={`${fmtNum(analisis.frecuencia.min, 2)} – ${fmtNum(analisis.frecuencia.max, 2)} Hz`} />
-            <MetricCard label="Lecturas con anomalía" value={analisis.conAnomalia} unit={`/ ${h.lecturas.length}`} icon="⚠"
+            <MetricCard label="Lecturas con anomalía" value={analisis.conAnomalia} unit={`/ ${lecturas.length}`} icon="⚠"
               color={analisis.conAnomalia ? "var(--color-danger)" : "var(--color-success)"}
               sub={analisis.anomaliasPorTipo.map(([t, n]) => `${TIPOS_ANOMALIA[t] || t}: ${n}`).join(" · ") || "Sin anomalías"} />
             <MetricCard label="Mensajes perdidos" value={analisis.perdidos} unit="" icon="✕"
@@ -301,10 +313,13 @@ export default function HistorialDispositivo({ casaId, nombre, cfgConectividad =
                 <LineChart data={analisis.grafico} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" />
                   {ejeX}
-                  <YAxis domain={[170, 270]} tick={eje} allowDataOverflow />
+                  <YAxis domain={analisis.tensionCalculada ? ["dataMin - 5", "dataMax + 5"] : [170, 270]} tick={eje} allowDataOverflow={!analisis.tensionCalculada} />
                   {tooltip}
                   {areasHuecos}
-                  <ReferenceLine y={UMBRALES.tensionMin} stroke="var(--color-danger)" strokeDasharray="4 4" />
+                  {analisis.tensionCalculada
+                    ? <Line type="stepAfter" dataKey="umbralTension" name="Umbral de baja tensión (V)"
+                        stroke="var(--color-danger)" strokeDasharray="4 4" dot={false} isAnimationActive={false} />
+                    : <ReferenceLine y={UMBRALES.tensionMin} stroke="var(--color-danger)" strokeDasharray="4 4" />}
                   <ReferenceLine y={UMBRALES.tensionMax} stroke="var(--color-danger)" strokeDasharray="4 4" />
                   <Line type="monotone" dataKey="tension" name="Tensión V" stroke="var(--color-info)" strokeWidth={1.5}
                     dot={false} connectNulls={false} isAnimationActive={false} />

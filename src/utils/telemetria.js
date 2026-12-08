@@ -20,6 +20,9 @@ export function tsMs(v) {
 }
 
 // ── Anomalías ─────────────────────────────────────────────────
+export const umbralTensionBaja = (m, defecto = UMBRALES.tensionMin) =>
+  num(m?.modelo_tension?.umbral_bajo_v) ?? defecto;
+
 // Mismas reglas que detectar_anomalias() del simulador.
 export function detectarAnomalias(m, u = UMBRALES) {
   if (!m) return [];
@@ -28,10 +31,11 @@ export function detectarAnomalias(m, u = UMBRALES) {
   const c = num(m.consumo_w);
   const fp = num(m.factor_potencia);
   const f = num(m.frecuencia_hz);
+  const minimo = umbralTensionBaja(m, u.tensionMin);
 
-  if (t != null && t < u.tensionMin)
+  if (t != null && t < minimo)
     out.push({ tipo: "BAJA_TENSION", severidad: t < u.tensionBajaCritica ? "ALTA" : "MEDIA", valor: t,
-      descripcion: `Tensión ${t} V bajo mínimo (${u.tensionMin} V)` });
+      descripcion: `Tensión ${t} V bajo mínimo (${minimo} V)` });
   if (t != null && t > u.tensionMax)
     out.push({ tipo: "SOBRETENSION", severidad: t > u.tensionAltaCritica ? "ALTA" : "MEDIA", valor: t,
       descripcion: `Tensión ${t} V sobre máximo (${u.tensionMax} V)` });

@@ -31,6 +31,14 @@ describe("tsMs", () => {
 });
 
 describe("detectarAnomalias", () => {
+  test("la baja tensión respeta el umbral de la lectura calculada", () => {
+    expect(detectarAnomalias({ tension_v: 204 })).toEqual([]);
+    const modelo_tension = { umbral_bajo_v: 210 };
+    expect(detectarAnomalias({ tension_v: 204, modelo_tension })).toEqual([
+      expect.objectContaining({ tipo: "BAJA_TENSION", descripcion: expect.stringContaining("210 V") }),
+    ]);
+    expect(detectarAnomalias({ tension_v: 210, modelo_tension })).toEqual([]);
+  });
   test("lectura normal no tiene anomalías", () => {
     expect(detectarAnomalias({ tension_v: 220, consumo_w: 1500, factor_potencia: 0.95, frecuencia_hz: 50 })).toEqual([]);
     expect(detectarAnomalias(null)).toEqual([]);

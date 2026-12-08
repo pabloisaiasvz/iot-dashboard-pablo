@@ -150,6 +150,16 @@ describe("dispositivos", () => {
     expect(g.find((d) => d.casa_id === "B").anomalias[0].tipo).toBe("PICO_CONSUMO");
   });
 
+  test("nombre y fuente corresponden a la lectura más nueva", () => {
+    const mezcla = [
+      { id: "nuevo", casa_id: "CASA_01", nombre: "Casa Proteus 1", fuente: "proteus_serial", timestamp: iso(T0 + 1000), medicion: {} },
+      { id: "viejo", casa_id: "CASA_01", nombre: "Casa familiar grande", fuente: "simulador_python", timestamp: iso(T0), medicion: {} },
+    ];
+    const [casa] = agruparDispositivos(mezcla);
+    expect(casa.nombre).toBe("Casa Proteus 1");
+    expect(casa.fuente).toBe("proteus_serial");
+  });
+
   test("aplicarConectividad + resumen", () => {
     const d = aplicarConectividad(agruparDispositivos(docs, registro), T0 + 16000);
     const est = Object.fromEntries(d.map((x) => [x.casa_id, x.conectividad.estado]));

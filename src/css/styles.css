@@ -128,6 +128,19 @@
 .event-icon { font-size: 8px; color: var(--color-warning); }
 
 .casa-name { font-size: 9px; color: var(--text-secondary); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fuente-badge {
+  display: inline-block;
+  margin-left: 7px;
+  padding: 1px 5px;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  color: var(--text-secondary);
+  font: 600 8px/1.4 'JetBrains Mono', monospace;
+  letter-spacing: 0.7px;
+  vertical-align: middle;
+}
+.fuente-badge.fuente-proteus_serial { color: var(--color-warning); border-color: var(--color-warning); }
+.fuente-badge.fuente-simulador_python { color: var(--color-info); border-color: var(--color-info); }
 .casa-consumo { font-size: 11px; color: var(--text-primary); margin-top: 4px; font-weight: 600; }
 
 /* ── Dashboard Principal ── */
@@ -305,7 +318,7 @@
 .live-indicator.desconectado .live-text { color: var(--color-danger); }
 
 /* ── Tabs y botones ── */
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border-color); }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--border-color); }
 .tabs button, .segmentado button, .btn, .notif-acciones button, .notif-filtros button {
   background: transparent; border: 1px solid var(--border-color); color: var(--text-secondary);
   font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 1px;
@@ -313,6 +326,45 @@
 }
 .tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 16px; }
 .tabs button.activo { color: var(--color-info); border-bottom-color: var(--color-info); }
+
+.electrodomesticos-cabecera { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.electrodomesticos h2 { font-family: 'Orbitron', sans-serif; font-size: 16px; margin: 6px 0; }
+.electrodomesticos-casa { color: var(--color-info); font-size: 11px; }
+.electrodomesticos-cabecera .nota { margin: 0; }
+.electrodomesticos-resumen { display: grid; gap: 8px; padding: 14px; margin: 20px 0; border: 1px solid var(--border-color); border-radius: 8px; font-size: 12px; }
+.electrodomesticos-resumen strong { color: var(--color-info); font-size: 28px; }
+.electrodomesticos-lectura, .electrodomesticos-tension { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.electrodomesticos-lectura { justify-content: space-between; }
+.electrodomesticos-tension { color: var(--text-secondary); }
+.electrodomesticos-tension span { color: var(--color-warning); }
+.electrodomesticos-barra { display: flex; gap: 2px; height: 8px; overflow: hidden; border-radius: 4px; background: var(--border-color); }
+.electrodomesticos-barra span { flex-basis: 0; background: var(--color-info); }
+.electrodomesticos-barra span:nth-child(2n) { background: var(--color-success); }
+.electrodomesticos-barra span:nth-child(3n) { background: var(--color-warning); }
+.electrodomesticos-tabla { overflow-x: auto; }
+.electrodomesticos-tabla table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.electrodomesticos-tabla :is(th, td) { text-align: left; padding: 12px 8px; border-bottom: 1px solid var(--border-color); }
+.electrodomesticos-tabla thead th { color: var(--text-secondary); font-size: 10px; }
+.electrodomesticos-tabla :is(th, td):nth-child(n+3) { text-align: right; }
+.electrodomesticos-tabla td:nth-child(n+3) { white-space: nowrap; }
+.electrodomesticos-apagado { color: var(--text-secondary); }
+.electrodomesticos-resumen strong.cargas-exceso, .cargas-exceso { color: var(--color-danger); }
+.cargas-nivel { height: 5px; border-radius: 4px; background: var(--border-color); overflow: hidden; }
+.cargas-nivel span { display: block; height: 100%; background: var(--color-info); transition: width .2s; }
+.cargas-nivel span.cargas-exceso { background: var(--color-danger); }
+.cargas-config { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 12px; }
+.cargas-config input, .cargas-config select { font: inherit; color: var(--text-primary); background: var(--bg-panel); border: 1px solid var(--border-color); border-radius: 6px; padding: 6px 8px; width: 110px; }
+.modo-cargas { margin-top: 10px; }
+.carga-deseada { display: block; color: var(--text-secondary); font-size: 10px; }
+.decisiones-cargas { margin: 0; padding: 0; list-style: none; max-height: 340px; overflow: auto; font-size: 12px; }
+.decisiones-cargas li { padding: 10px 8px; border-top: 1px solid var(--border-color); }
+.decisiones-cargas li p { margin-top: 4px; }
+.cargas-mensaje { color: var(--text-secondary); min-height: 2.7em; padding: 8px 0; font-size: 11px; }
+.panel-tension { display: grid; gap: 12px; margin-top: 24px; }
+.panel-tension h3, .panel-tension p { margin: 0; }
+.panel-tension h3 { font-size: 14px; }
+.panel-tension-grafico { min-width: 0; padding: 12px; }
+
 .tabs button:hover, .segmentado button:hover, .btn:hover:not(:disabled) { color: var(--text-primary); background: var(--bg-hover); }
 .btn:disabled, .notif-acciones button:disabled { opacity: 0.4; cursor: default; }
 .segmentado { display: inline-flex; flex-wrap: wrap; gap: 4px; }
